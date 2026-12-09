@@ -98,8 +98,10 @@ async def lifespan(app: FastAPI):
     yield
     # 优雅停机：等待在途运行结束，避免任务被硬切断
     from .executor import shutdown
+    from .httpclient import close_client
 
     await asyncio.to_thread(shutdown)
+    close_client()
 
 
 app = FastAPI(

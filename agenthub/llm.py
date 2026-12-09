@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .errors import ModelUnavailable
+from .httpclient import request as http_request
 from .models import Alias, Provider, Setting
 
 # 进程内调用统计：按别名累计调用数、成功率、平均延迟与最近错误。
@@ -122,10 +123,9 @@ def _remote(provider: Provider, alias: Alias, prompt: str, extra: dict | None = 
         body["thinking"] = {"type": "disabled"}
     if extra:
         body.update(extra)
-    with httpx.Client(timeout=settings.llm_timeout_s) as client:
-        resp = client.post(url, json=body, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
+    resp = http_request("POST", url, json=body, headers=headers,
+                        timeout=settings.llm_timeout_s, retries=1)
+    data = resp.json()
     text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
     usage = data.get("usage") or {}
     tokens = int(usage.get("total_tokens") or 0) or max(1, len(prompt) // 3)

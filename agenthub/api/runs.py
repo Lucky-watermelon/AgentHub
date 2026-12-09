@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Security
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from .. import runner as runner_mod
@@ -84,10 +84,11 @@ async def stream_events(run_id: str, request_offset: int = 0, db: Session = Depe
         last = max(0, request_offset)
         deadline = time.time() + settings.run_timeout_s
         idle = 0
-        while True:
-            rows, status = [], "UNKNOWN"
-            db = SessionLocal()
-            try:
+        # 复用单个会话轮询，避免每 0.2s 新建 / 关闭连接占用连接池
+        db = SessionLocal()
+        try:
+            while True:
+                rows, status = [], "UNKNOWN"
                 run = db.get(Run, run_id)
                 status = run.status if run else "UNKNOWN"
                 events = (db.query(RunEvent)
@@ -95,24 +96,25 @@ async def stream_events(run_id: str, request_offset: int = 0, db: Session = Depe
                             .order_by(RunEvent.seq).all())
                 for e in events:
                     rows.append((e.seq, e.event, e.data or "{}"))
-            finally:
-                db.close()
+                db.expunge_all()  # 释放 ORM 对象，避免长会话内存累积
 
-            for seq, event, data in rows:
-                last = seq
-                payload = json.dumps({"seq": seq, "event": event, "data": json.loads(data)},
-                                     ensure_ascii=False)
-                yield f"id: {seq}\nevent: {event}\ndata: {payload}\n\n"
+                for seq, event, data in rows:
+                    last = seq
+                    payload = json.dumps({"seq": seq, "event": event, "data": json.loads(data)},
+                                         ensure_ascii=False)
+                    yield f"id: {seq}\nevent: {event}\ndata: {payload}\n\n"
 
-            if status in TERMINAL and not rows:
-                idle += 1
-                if idle >= 2:
-                    yield f"event: stream.closed\ndata: {json.dumps({'status': status})}\n\n"
+                if status in TERMINAL and not rows:
+                    idle += 1
+                    if idle >= 2:
+                        yield f"event: stream.closed\ndata: {json.dumps({'status': status})}\n\n"
+                        return
+                if time.time() > deadline:
+                    yield "event: stream.timeout\ndata: {}\n\n"
                     return
-            if time.time() > deadline:
-                yield "event: stream.timeout\ndata: {}\n\n"
-                return
-            await asyncio.sleep(0.2)
+                await asyncio.sleep(0.2)
+        finally:
+            db.close()
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -241,69 +243,82 @@ def _percentile(values: list[int], p: float) -> int:
 
 @router.get("/stats")
 def get_stats(days: int = 0, db: Session = Depends(get_db)):
-    """运行与工具统计。``days`` 为 0 表示全部，7/30 等表示最近 N 天。"""
-    since = datetime.now() - timedelta(days=days) if days and days > 0 else None
-    runs = db.query(Run)
-    calls = db.query(ToolCall)
-    if since:
-        runs = runs.filter(Run.created_at >= since)
-        calls = calls.filter(ToolCall.created_at >= since)
+    """运行与工具统计。``days`` 为 0 表示全部（上限 365 天），7/30 等表示最近 N 天。
 
-    rows = runs.all()
-    total = len(rows)
-    by_status: dict[str, int] = {}
-    for run in rows:
-        by_status[run.status] = by_status.get(run.status, 0) + 1
+    聚合全部下推到 SQL（group_by + 条件聚合），不再全量加载运行记录到内存；
+    工具成功率用单次条件聚合，消除 N+1 查询。
+    """
+    days = min(days, 365) if days else 0
+    since = datetime.now() - timedelta(days=days) if days > 0 else None
+
+    run_q = db.query(Run)
+    call_q = db.query(ToolCall)
+    if since:
+        run_q = run_q.filter(Run.created_at >= since)
+        call_q = call_q.filter(ToolCall.created_at >= since)
+
+    # 状态分布 + 完成时延聚合（单次扫描）
+    status_rows = (run_q.with_entities(Run.status, func.count(Run.id),
+                                       func.avg(Run.dur_ms))
+                        .group_by(Run.status).all())
+    by_status = {status: count for status, count, _ in status_rows}
+    total = sum(by_status.values())
     completed = by_status.get("COMPLETED", 0)
     failed = by_status.get("FAILED", 0)
     rejected = by_status.get("REJECTED", 0)
     interrupted = by_status.get("INTERRUPTED", 0)
     waiting = by_status.get("WAITING_APPROVAL", 0)
     terminal = completed + failed + rejected + interrupted
-    durations = [r.dur_ms for r in rows if r.status == "COMPLETED" and r.dur_ms]
-    avg = sum(durations) / len(durations) if durations else 0
+    avg_completed = next((int(avg or 0) for status, _, avg in status_rows
+                          if status == "COMPLETED"), 0)
 
-    tool_rows = (calls.with_entities(ToolCall.tool_name, func.count(ToolCall.id),
-                                     func.avg(ToolCall.dur_ms))
-                      .group_by(ToolCall.tool_name).all())
+    # P50 / P95：仅取完成运行的时延列（SQLite 无百分位函数，按行计算）
+    durations = [r.dur_ms for r in run_q.with_entities(Run.dur_ms)
+                 .filter(Run.status == "COMPLETED", Run.dur_ms > 0).all()]
+
+    # 工具统计：名称 / 调用数 / 成功数 / 平均时延，单次条件聚合
+    tool_rows = (call_q.with_entities(
+                     ToolCall.tool_name,
+                     func.count(ToolCall.id),
+                     func.sum(case((ToolCall.status == "成功", 1), else_=0)),
+                     func.avg(ToolCall.dur_ms))
+                  .group_by(ToolCall.tool_name).all())
     tools = []
-    for name, count, avg_ms in tool_rows:
-        ok = calls.filter(ToolCall.tool_name == name, ToolCall.status == "成功").count()
+    for name, count, ok, avg_ms in tool_rows:
+        ok = int(ok or 0)
         tools.append({"name": name, "calls": count, "ok": ok, "fail": count - ok,
                       "success_rate": round(ok / count, 4) if count else 0,
                       "avg": int(avg_ms or 0)})
     tools.sort(key=lambda t: t["calls"], reverse=True)
 
-    failures = (calls.filter(ToolCall.status != "成功")
-                     .order_by(ToolCall.created_at.desc()).limit(10).all())
+    failures = (call_q.filter(ToolCall.status != "成功")
+                      .order_by(ToolCall.created_at.desc()).limit(10).all())
 
-    agents: dict[str, dict] = {}
-    for run in rows:
-        item = agents.setdefault(run.agent_id, {"id": run.agent_id, "name": run.agent_name,
-                                                "runs": 0, "completed": 0, "failed": 0,
-                                                "dur_total": 0, "dur_n": 0})
-        item["runs"] += 1
-        if run.status == "COMPLETED":
-            item["completed"] += 1
-            if run.dur_ms:
-                item["dur_total"] += run.dur_ms
-                item["dur_n"] += 1
-        elif run.status in ("FAILED", "REJECTED", "INTERRUPTED"):
-            item["failed"] += 1
+    # 按智能体聚合（单次 group_by，条件聚合出完成数 / 失败数 / 完成均时延）
+    completed_flag = case((Run.status == "COMPLETED", 1), else_=0)
+    failed_flag = case((Run.status.in_(("FAILED", "REJECTED", "INTERRUPTED")), 1), else_=0)
+    agent_rows_raw = (run_q.with_entities(
+                          Run.agent_id, Run.agent_name,
+                          func.count(Run.id),
+                          func.sum(completed_flag),
+                          func.sum(failed_flag),
+                          func.avg(case((Run.status == "COMPLETED", Run.dur_ms))))
+                       .group_by(Run.agent_id, Run.agent_name).all())
     agent_rows = []
-    for item in agents.values():
-        n = item.pop("dur_n")
-        total_ms = item.pop("dur_total")
-        item["avg_dur"] = int(total_ms / n) if n else 0
-        item["success_rate"] = round(item["completed"] / item["runs"], 4) if item["runs"] else 0
-        agent_rows.append(item)
+    for agent_id, agent_name, runs_n, done_n, failed_n, avg_dur in agent_rows_raw:
+        done_n = int(done_n or 0)
+        agent_rows.append({"id": agent_id, "name": agent_name, "runs": runs_n,
+                           "completed": done_n, "failed": int(failed_n or 0),
+                           "avg_dur": int(avg_dur or 0),
+                           "success_rate": round(done_n / runs_n, 4) if runs_n else 0})
     agent_rows.sort(key=lambda a: a["runs"], reverse=True)
 
     return {
         "runs": total, "completed": completed, "failed": failed, "waiting": waiting,
         "rejected": rejected, "interrupted": interrupted, "terminal": terminal,
         "success_rate": round(completed / terminal, 4) if terminal else 0,
-        "avg_dur": int(avg), "p50": _percentile(durations, 0.5), "p95": _percentile(durations, 0.95),
+        "avg_dur": avg_completed,
+        "p50": _percentile(durations, 0.5), "p95": _percentile(durations, 0.95),
         "tools": tools, "agents": agent_rows,
         "failures": [{"tool": c.tool_name, "error": c.error, "dur_ms": c.dur_ms,
                       "run_id": c.run_id,

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 
-
 from agenthub.seed import SAMPLE_DAG
+from conftest import wait_for_run
 
 PAYLOAD = {
     "credit": {"msg_no": "CR-T1", "total_limit": 8000000, "used_limit": 6200000,
@@ -106,8 +106,10 @@ def test_high_risk_needs_approval(client):
     approved = client.post(f"/api/v1/runs/{run['id']}/approve",
                            json={"decision": "APPROVED", "comment": "test"})
     assert approved.status_code == 200
-    assert approved.json()["status"] == "COMPLETED"
-    assert approved.json()["report_path"]
+    # 审批恢复已改为异步提交到执行器，轮询等待终态
+    final = wait_for_run(client, run["id"])
+    assert final["status"] == "COMPLETED"
+    assert final["report_path"]
 
     detail = client.get(f"/api/v1/runs/{run['id']}").json()
     evidence = detail["output"]["evidence"]

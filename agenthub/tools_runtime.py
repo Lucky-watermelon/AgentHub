@@ -105,12 +105,15 @@ def _http(tool: Tool, params: dict) -> Any:
 
     timeout = max(1, int(tool.timeout_s or 10))
     try:
-        with httpx.Client(timeout=timeout) as client:
-            if method == "GET":
-                resp = client.get(endpoint, params=params, headers=_headers(tool))
-            else:
-                resp = client.request(method, endpoint, json=params, headers=_headers(tool))
-            resp.raise_for_status()
+        from .httpclient import request as http_request
+
+        if method == "GET":
+            resp = http_request("GET", endpoint, params=params, headers=_headers(tool),
+                                timeout=timeout, retries=1, raise_for_status=False)
+        else:
+            resp = http_request(method, endpoint, json=params, headers=_headers(tool),
+                                timeout=timeout, retries=1, raise_for_status=False)
+        resp.raise_for_status()
     except httpx.TimeoutException as exc:
         raise ToolTimeout(f"工具执行超时（>{timeout}s）：{tool.name}") from exc
     except httpx.HTTPStatusError as exc:

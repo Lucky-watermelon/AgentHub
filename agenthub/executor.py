@@ -43,7 +43,7 @@ def ensure_started() -> None:
 _build()
 
 
-def submit_run(run_id: str, resume: bool = False) -> bool:
+def submit_run(run_id: str, resume: bool = False, skip_hitl: bool = False) -> bool:
     """提交一次运行；返回 False 表示队列已满或执行器已关闭。"""
     global _closed
     if _closed:
@@ -56,7 +56,7 @@ def submit_run(run_id: str, resume: bool = False) -> bool:
         _stats["submitted"] += 1
         _stats["pending"] += 1
     try:
-        future = _executor.submit(_task, run_id, resume)
+        future = _executor.submit(_task, run_id, resume, skip_hitl)
     except RuntimeError:
         _slots.release()
         with _lock:
@@ -66,14 +66,14 @@ def submit_run(run_id: str, resume: bool = False) -> bool:
     return True
 
 
-def _task(run_id: str, resume: bool) -> None:
+def _task(run_id: str, resume: bool, skip_hitl: bool = False) -> None:
     from .runner import execute_run
 
     with _lock:
         _stats["pending"] -= 1
         _stats["running"] += 1
     try:
-        execute_run(run_id, resume=resume)
+        execute_run(run_id, resume=resume, skip_hitl=skip_hitl)
     except Exception:
         logger.exception("运行执行异常 run_id=%s", run_id)
 

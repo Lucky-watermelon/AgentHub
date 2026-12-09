@@ -79,11 +79,12 @@ class EventBuffer:
             self.flush()
 
     def flush(self) -> None:
-        """把缓冲区内容一次事务写入；失败只丢这一批，不影响运行。"""
+        """把缓冲区内容一次事务写入；瞬时失败重试退避，最终失败才丢弃这一批。"""
         with self._lock:
             if not self._items:
                 return
             batch, self._items = self._items, []
+        for attempt in range(3):
             try:
                 with SessionLocal() as s:
                     if not self._seq:
@@ -108,9 +109,13 @@ class EventBuffer:
                                                              default=str)[:1000],
                                            status=item[4], dur_ms=item[5], error=item[6][:200]))
                     s.commit()
+                return
             except Exception:
-                logger.warning("事件批量写入失败，丢弃 %s 条 run_id=%s", len(batch), self.run_id,
-                               exc_info=True)
+                if attempt == 2:
+                    logger.warning("事件批量写入失败（已重试 3 次），丢弃 %s 条 run_id=%s",
+                                   len(batch), self.run_id, exc_info=True)
+                    return
+                time.sleep(0.05 * (2 ** attempt))  # 0.05s / 0.1s 退避
 
 
 # 缓冲区按 run_id 注册。不用 contextvar：LangGraph 的并行分支在新线程执行，
@@ -722,8 +727,12 @@ def approve(db: Session, run_id: str, decision: str, comment: str = "") -> Run:
     if decision.upper() == "APPROVED":
         run.status = "RUNNING"
         db.commit()
-        # 断点续跑：恢复 state 快照，跳过已完成节点与审批节点，避免重复执行工具
-        execute_run(run.id, skip_hitl=True, resume=True)
+        # 断点续跑提交到执行器异步恢复，避免审批接口被完整 DAG 阻塞。
+        # 队列满时降级为同步执行，保证审批不丢失。
+        from .executor import submit_run
+
+        if not submit_run(run.id, resume=True, skip_hitl=True):
+            execute_run(run.id, skip_hitl=True, resume=True)
     else:
         run.status = "REJECTED"
         run.finished_at = datetime.now()

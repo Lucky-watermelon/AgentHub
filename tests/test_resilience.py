@@ -9,6 +9,7 @@ from agenthub.auth import DEMO_KEY
 from agenthub.db import SessionLocal, engine
 from agenthub.migrations import applied_versions
 from agenthub.models import ToolCall
+from conftest import wait_for_run
 
 AUTH = {"Authorization": f"Bearer {DEMO_KEY}"}
 PAYLOAD = {"credit": {"total_limit": 8000000, "used_limit": 6200000, "overdue_30d": 1},
@@ -61,8 +62,10 @@ def test_hitl_resume_skips_completed_nodes(client):
     # 断点信息落库（通过 API 可见的状态为等待审批）
     assert detail["status"] == "WAITING_APPROVAL"
 
-    approved = client.post(f"/api/v1/runs/{run['run_id']}/approve",
-                           headers=AUTH, json={"decision": "APPROVED"}).json()
+    client.post(f"/api/v1/runs/{run['run_id']}/approve",
+                headers=AUTH, json={"decision": "APPROVED"})
+    # 审批恢复已改为异步提交到执行器，轮询等待终态
+    approved = wait_for_run(client, run["run_id"])
     assert approved["status"] == "COMPLETED"
     assert approved["report_path"]
 

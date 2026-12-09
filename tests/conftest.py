@@ -36,6 +36,19 @@ def client(admin_headers):
         yield c
 
 
+def wait_for_run(client, run_id: str, timeout: float = 30.0) -> dict:
+    """轮询等待运行到达终态（审批异步恢复后需要）。返回运行详情。"""
+    import time
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        detail = client.get(f"/api/v1/runs/{run_id}").json()
+        if detail["status"] in ("COMPLETED", "FAILED", "REJECTED", "INTERRUPTED"):
+            return detail
+        time.sleep(0.3)
+    raise TimeoutError(f"运行 {run_id} 在 {timeout}s 内未到达终态")
+
+
 @pytest.fixture(autouse=True)
 def _drain_run_queue():
     """每个用例结束后等待运行执行器队列排空。

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..auth import require_admin
 from ..db import get_db
 from ..errors import ApiError, NotFound
-from ..kb import index_document, retrieve
+from ..kb import _invalidate_cache, index_document, retrieve
 from ..models import AppKey, KbChunk, KbDoc, now
 from ..runner import uid
 from ..schemas import KbDocCreate, KbDocUpdate, RetrieveRequest, kb_chunk_out, kb_doc_out
@@ -101,6 +101,7 @@ def delete_document(doc_id: str, db: Session = Depends(get_db),
                     _admin: AppKey | None = Security(require_admin)):
     doc = _get_doc(db, doc_id)
     db.query(KbChunk).filter(KbChunk.doc_id == doc_id).delete()
+    _invalidate_cache(doc_id)
     db.delete(doc)
     db.commit()
     return {"ok": True}

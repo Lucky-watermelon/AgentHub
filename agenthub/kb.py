@@ -9,12 +9,42 @@ import hashlib
 import json
 import math
 import re
+import threading
 
 from sqlalchemy.orm import Session
 
 from .models import KbChunk, KbDoc
 
 DIM = 64
+
+# 切片向量解析缓存：{chunk_id: (vector_json, parsed_vector)}。
+# 检索是热路径（每次运行都会触发），避免重复 json.loads；索引重建时失效。
+_vec_cache: dict[str, list[float]] = {}
+_vec_cache_lock = threading.Lock()
+_vec_cache_raw: dict[str, str] = {}
+
+
+def _cached_vector(chunk_id: str, vector_json: str) -> list[float]:
+    with _vec_cache_lock:
+        if _vec_cache_raw.get(chunk_id) == vector_json and chunk_id in _vec_cache:
+            return _vec_cache[chunk_id]
+    vec = json.loads(vector_json or "[]")
+    with _vec_cache_lock:
+        _vec_cache[chunk_id] = vec
+        _vec_cache_raw[chunk_id] = vector_json
+    return vec
+
+
+def _invalidate_cache(doc_id: str | None = None) -> None:
+    with _vec_cache_lock:
+        if doc_id is None:
+            _vec_cache.clear()
+            _vec_cache_raw.clear()
+            return
+        prefix = f"{doc_id}_"
+        for key in [k for k in _vec_cache if k.startswith(prefix)]:
+            _vec_cache.pop(key, None)
+            _vec_cache_raw.pop(key, None)
 
 
 def split_text(text: str, size: int = 500) -> list[str]:
@@ -58,6 +88,7 @@ def cosine(a: list[float], b: list[float]) -> float:
 
 def index_document(db: Session, doc: KbDoc, size: int = 500) -> int:
     db.query(KbChunk).filter(KbChunk.doc_id == doc.id).delete()
+    _invalidate_cache(doc.id)  # 切片重建，失效该文档的向量缓存
     chunks = split_text(doc.content, size)
     for i, text in enumerate(chunks):
         db.add(KbChunk(
@@ -86,7 +117,7 @@ def retrieve(db: Session, query: str, top_k: int = 4, mode: str = "hybrid") -> l
     doc_names = {d.id: d.name for d in db.query(KbDoc).all()}
     scored: list[dict] = []
     for row in rows:
-        vec = json.loads(row.vector_json or "[]")
+        vec = _cached_vector(row.id, row.vector_json or "[]")
         sim = cosine(qvec, vec)
         hit = sum(1 for t in terms if t in row.text) / max(1, len(terms))
         score = sim if mode == "vector" else 0.6 * sim + 0.4 * hit
