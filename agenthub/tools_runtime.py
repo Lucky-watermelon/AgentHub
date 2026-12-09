@@ -178,5 +178,5 @@ def invoke_by_name(db: Session | None, name: str, payload: dict, ctx: dict | Non
             raise ApiError("；".join(errors), code="AH-TOOL-422", status_code=422)
         return builtin_tools.invoke(name, payload, ctx or {})
     if not tool:
-        raise KeyError(f"未注册的工具：{name}")
+        raise ApiError(f"未注册的工具：{name}", code="AH-TOOL-404", status_code=404)
     return execute(tool, payload, ctx)

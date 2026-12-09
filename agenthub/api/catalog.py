@@ -575,13 +575,6 @@ def invoke_tool(tool_id: str, body: ToolInvoke, db: Session = Depends(get_db)):
                         status="失败", dur_ms=dur, error=exc.message))
         db.commit()
         raise
-    except KeyError as exc:
-        dur = int((time.perf_counter() - started) * 1000)
-        db.add(ToolCall(id=uid("tc"), tool_name=tool.name,
-                        params=json.dumps(body.params, ensure_ascii=False),
-                        status="失败", dur_ms=dur, error=str(exc)))
-        db.commit()
-        raise ApiError(f"该工具没有可用实现：{exc}", code="AH-TOOL-501", status_code=501)
     dur = int((time.perf_counter() - started) * 1000)
     db.add(ToolCall(id=uid("tc"), tool_name=tool.name,
                     params=json.dumps(body.params, ensure_ascii=False),

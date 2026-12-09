@@ -266,9 +266,11 @@ def render_report_tool(payload: dict, ctx: dict) -> dict:
 
 
 def invoke(name: str, payload: dict, ctx: dict) -> dict:
+    from .errors import ApiError
+
     fn = TOOL_REGISTRY.get(name)
     if not fn:
-        raise KeyError(f"未注册的工具：{name}")
+        raise ApiError(f"未注册的工具：{name}", code="AH-TOOL-404", status_code=404)
     return fn(payload, ctx) or {}
 
 

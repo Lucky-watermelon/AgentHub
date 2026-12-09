@@ -68,12 +68,19 @@ def render_report(customer_no: str, payload: dict, features: dict, summary: str 
 
 
 def save_report(html: str, customer_no: str, run_id: str) -> str:
-    """写入 reports/ 目录，返回相对路径。"""
+    """写入 reports/ 目录，返回相对路径。
+
+    先写临时文件再原子重命名，避免并发 / 崩溃时读到半截 HTML。
+    """
     settings.reports_path.mkdir(parents=True, exist_ok=True)
     safe = "".join(c for c in (customer_no or "customer") if c.isalnum() or c in "-_") or "customer"
     name = f"{safe}_{run_id}.html"
-    path = settings.reports_path / name
-    path.write_text(html, encoding="utf-8")
-    latest = settings.reports_path / f"{safe}.html"
-    latest.write_text(html, encoding="utf-8")
+    _atomic_write(settings.reports_path / name, html)
+    _atomic_write(settings.reports_path / f"{safe}.html", html)
     return f"reports/{name}"
+
+
+def _atomic_write(path: Path, html: str) -> None:
+    tmp = path.with_suffix(".html.tmp")
+    tmp.write_text(html, encoding="utf-8")
+    tmp.replace(path)  # 原子重命名（同目录内）

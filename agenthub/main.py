@@ -92,6 +92,9 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
     recovered = recover_stale_runs()
+    from .cleanup import start_periodic_cleanup
+
+    start_periodic_cleanup()
     logger.info("AgentHub 启动完成 profile=%s data=%s recovered_runs=%s",
                 settings.profile, settings.data_path, recovered,
                 extra={"extra_fields": {"recovered_runs": recovered}})
@@ -249,6 +252,19 @@ async def api_error_handler(request: Request, exc: ApiError):
         payload["errors"] = exc.errors
     headers = getattr(exc, "headers", None) or None
     return JSONResponse(status_code=exc.status_code, content=payload, headers=headers)
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception):
+    """未捕获异常的兜底：统一错误格式 + request_id，并记录堆栈便于排障。"""
+    from .tracing import current_request_id
+
+    logger.exception("未处理异常 path=%s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"code": "AH-COMMON-500", "message": "服务器内部错误",
+                 "retryable": False, "request_id": current_request_id()},
+    )
 
 
 @app.get("/health")

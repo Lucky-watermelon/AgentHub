@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     run_queue_size: int = 32      # 排队上限，超出返回 AH-RUNTIME-429
     event_batch_size: int = 12    # 事件批量提交条数；设为 1 等价逐条提交（用于对照实验）
     seed_demo: bool = True
+    # 数据保留：终态运行超过 N 天后清理事件 / 检查点 / 工具记录与报告（0 表示不清理）
+    retention_days: int = 0
 
     # Langfuse 旁路（可选）：关闭时零开销，不影响主链路
     langfuse_enabled: bool = False
