@@ -9,7 +9,6 @@ import json
 import threading
 import time
 
-import httpx
 from sqlalchemy.orm import Session
 
 from .config import settings

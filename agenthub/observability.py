@@ -12,8 +12,8 @@ from __future__ import annotations
 import base64
 import json
 import random
-import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import httpx
@@ -207,16 +207,24 @@ def report_run(run_id: str, force: bool = False) -> dict:
         db.close()
 
 
+# 上报线程池：避免每次运行都新起守护线程（高频运行下线程数不可控）。
+# 上报是旁路，积压时宁可丢弃也不拖垮主链路。
+_report_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ah-langfuse")
+
+
 def report_run_async(run_id: str) -> None:
-    """非阻塞上报；关闭时直接返回。"""
+    """非阻塞上报；提交到共享线程池，关闭时直接返回。"""
+    try:
+        _report_pool.submit(_safe_report, run_id)
+    except RuntimeError:
+        pass  # 解释器退出阶段线程池已关闭
 
-    def worker():
-        try:
-            report_run(run_id)
-        except Exception:
-            pass
 
-    threading.Thread(target=worker, daemon=True).start()
+def _safe_report(run_id: str) -> None:
+    try:
+        report_run(run_id)
+    except Exception:
+        pass
 
 
 def send_test_event() -> dict:

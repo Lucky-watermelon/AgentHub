@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from . import evidence as evidence_mod
 from . import llm, sandbox, tools_runtime
 from .config import settings
-from .dag import compile_graph, normalize, topo_order, validate
+from .dag import compile_graph, topo_order, validate
 from .db import SessionLocal
 from .errors import ApiError, DagInvalid, NotFound
 from .gate import validate_dependencies

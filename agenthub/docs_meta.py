@@ -564,7 +564,6 @@ def build_contract() -> dict:
         for method, operation in path_item.items():
             if method.lower() not in {"get", "post", "put", "patch", "delete"}:
                 continue
-            key = (method.upper(), path)
             params = _collect_parameters(path_item, operation)
             example = _request_example(operation)
             response = _response_example(operation)

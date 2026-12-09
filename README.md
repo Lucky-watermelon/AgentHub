@@ -101,6 +101,7 @@ start
 
 - 脚本在独立 Python 子进程执行：临时工作目录、清理环境变量、超时强杀、输出截断
 - AST 白名单只放行安全标准库（`math` / `json` / `re` / `statistics` 等），禁止文件、系统、网络、进程与动态执行
+- 静态检查禁止一切下划线开头的名字，阻断经注入全局对象触达 `sys` / `os` 的逃逸路径
 - POSIX 下额外限制地址空间与 CPU；Windows 只做进程 + 超时 + 输出控制
 - **不是安全边界**：适合演示与内部可信代码，生产执行不可信代码请换容器 / gVisor / Firecracker
 
@@ -145,8 +146,11 @@ print(resp.choices[0].message.content)
 ### 鉴权
 
 - 请求头 `Authorization: Bearer <AppKey>`，也支持 `X-API-Key`、`?access_token=`（SSE 用）
-- 本地演示凭证：`ah_pat_demo_local_dev`（服务端只存 sha256 摘要）
-- `AH_AUTH_REQUIRED=true` 时对 `/api/v1` 与 `/v1` 强制校验，未开启时允许匿名调用并记录调用方
+- 本地演示凭证：`ah_pat_demo_local_dev`（服务端只存 sha256 摘要，角色为 admin）
+- `AH_AUTH_REQUIRED` 默认 `true`，对 `/api/v1` 与 `/v1` 强制校验；仅本地演示可显式置 `false`
+- 凭证分两种角色：`admin` 可调用管理面接口（凭证 / 配额 / 智能体 / 技能 / 工具 / 知识库 / 模型 / 审批），
+  `call` 仅对外调用（`/invoke`、`/v1`）。库中无任何 admin 凭证时管理面自动放行（首次启动形态）
+- 管理面写操作统一要求 admin 凭证，否则返回 `AH-AUTH-403`
 
 ### 幂等调用
 
@@ -195,6 +199,9 @@ agenthub/migrations/
   m0002_run_resume.py    runs: idempotency_key / state_json / node_progress
   m0003_tool_http.py     tools: endpoint / method / headers_json
   m0004_skill_content.py skills: content / scripts_json / entrypoint + 示例内容
+  m0005_demo_dag.py      演示智能体 ag_001 加入技能与知识库节点
+  m0006_idempotency_unique.py  runs: 幂等键部分唯一索引（并发兜底）
+  m0007_key_role.py      app_keys: role 字段（admin / call）
 ```
 
 新增迁移：添加 `m000N_xxx.py`，暴露 `VERSION`、`DESCRIPTION`、`up(conn)`，并注册到 `runner._migration_modules()`。
@@ -242,11 +249,14 @@ export AH_LANGFUSE_HOST=http://127.0.0.1:3100   # 自托管地址
 | `AH_PORT` | 8000 | 监听端口 |
 | `AH_DATABASE_URL` | 空（SQLite） | 可切 PostgreSQL |
 | `AH_LLM_MOCK` | true | true 时不出网，用规则化文本兜底 |
-| `AH_AUTH_REQUIRED` | false | 接入业务系统时置 true |
+| `AH_AUTH_REQUIRED` | true | 强制校验 `/api/v1` 与 `/v1` 凭证；仅本地演示置 false |
+| `AH_HTTP_TOOL_ALLOW_PRIVATE` | false | HTTP 工具是否允许指向私网 / 保留地址（SSRF 防护） |
 | `AH_DATA_DIR` | data | 数据目录 |
 | `AH_REPORTS_DIR` | reports | 报告产物目录 |
+| `AH_LOG_CONSOLE` | false | 日志同时输出到控制台（容器化采集 stdout） |
 | `AH_RUN_WORKERS` | 4 | 运行执行器 worker 数 |
 | `AH_RUN_QUEUE_SIZE` | 32 | 运行排队上限 |
+| `AH_RETENTION_DAYS` | 0 | 终态运行保留天数，0 不清理；>0 时启动及每日清理过期数据 |
 | `AH_LANGFUSE_ENABLED` | false | Langfuse 旁路开关（控制台也可切换） |
 | `AH_LANGFUSE_HOST` | http://127.0.0.1:3100 | 自托管地址 |
 | `AH_LANGFUSE_PUBLIC_KEY` / `AH_LANGFUSE_SECRET_KEY` | 空 | 上报凭证 |

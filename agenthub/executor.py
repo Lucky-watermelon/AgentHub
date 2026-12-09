@@ -80,13 +80,14 @@ def _task(run_id: str, resume: bool, skip_hitl: bool = False) -> None:
 
 def _on_done(future) -> None:
     _slots.release()
+    exc = future.exception()
     with _lock:
         _stats["finished"] += 1
         _stats["running"] = max(0, _stats["running"] - 1)
-        if future.exception():
+        if exc:
             _stats["failed"] += 1
-    if future.exception():
-        logger.error("运行任务失败：%s", future.exception())
+    if exc:
+        logger.error("运行任务失败：%s", exc)
 
 
 def pool_stats() -> dict:

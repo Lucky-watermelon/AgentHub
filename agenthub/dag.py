@@ -21,7 +21,7 @@ DAG JSON 结构（与前端导入格式一致）::
 """
 from __future__ import annotations
 
-from typing import Annotated, Any, Callable
+from typing import Annotated, Callable
 
 NODE_TYPES = ("start", "end", "llm", "tool", "skill", "condition", "hitl", "subgraph")
 TYPE_LABEL = {
@@ -296,7 +296,6 @@ def compile_graph(dag: dict, node_runner: Callable[[dict, dict], dict]):
     - end 节点映射为 END
     - 条件分支按并行出边处理，是否真正执行由节点自身根据报文类型判断
     """
-    from typing import Any as _Any
 
     from langgraph.graph import END, START, StateGraph
     from typing_extensions import TypedDict

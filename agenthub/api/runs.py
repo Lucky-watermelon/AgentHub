@@ -17,7 +17,6 @@ from ..config import settings
 from ..db import SessionLocal, get_db
 from ..errors import NotFound
 from ..models import Agent, AppKey, Checkpoint, Run, RunEvent, ToolCall
-from ..runner import uid
 from ..schemas import ApproveRequest, RunCreate, checkpoint_out, run_out
 
 router = APIRouter()

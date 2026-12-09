@@ -26,7 +26,7 @@ from ..models import (
     ToolCall,
     now,
 )
-from ..runner import record_tool_call, uid
+from ..runner import uid
 from ..schemas import (
     AgentCreate,
     AgentUpdate,

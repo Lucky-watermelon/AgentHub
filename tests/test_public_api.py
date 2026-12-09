@@ -3,12 +3,9 @@ from __future__ import annotations
 
 import json
 
-import pytest
-from fastapi.testclient import TestClient
 
 from agenthub.auth import DEMO_KEY
 from agenthub.config import settings
-from agenthub.main import app
 
 PAYLOAD = {
     "credit": {"msg_no": "CR-P1", "total_limit": 8000000, "used_limit": 6200000,

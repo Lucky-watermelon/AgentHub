@@ -4,10 +4,8 @@ from __future__ import annotations
 import time
 
 import pytest
-from fastapi.testclient import TestClient
 
 from agenthub.auth import DEMO_KEY
-from agenthub.main import app
 
 AUTH = {"Authorization": f"Bearer {DEMO_KEY}"}
 PAYLOAD = {"credit": {"msg_no": "CR-Q1", "total_limit": 1000000, "used_limit": 100000}}

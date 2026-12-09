@@ -19,7 +19,6 @@ import uuid as _uuid
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .config import settings
 from .db import SessionLocal
 from .models import Checkpoint, Run, RunEvent, ToolCall
 

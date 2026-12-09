@@ -1,6 +1,7 @@
 """请求模型与序列化工具。响应体统一用 dict，序列化集中在这里。"""
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import Any
 
@@ -234,8 +235,6 @@ def agent_version_out(v: AgentVersion) -> dict:
 
 
 def skill_out(s: Skill, tools: list[str] | None = None) -> dict:
-    import json
-
     try:
         scripts = json.loads(s.scripts_json or "[]")
     except json.JSONDecodeError:
@@ -272,8 +271,6 @@ def tool_call_out(c: ToolCall) -> dict:
 
 
 def run_out(r: Run) -> dict:
-    import json
-
     return {
         "id": r.id, "agent_id": r.agent_id, "agent": r.agent_name, "v": r.agent_version,
         "customer": r.customer_no, "status": r.status, "trace_id": r.trace_id,
@@ -286,8 +283,6 @@ def run_out(r: Run) -> dict:
 
 
 def event_out(e: RunEvent) -> dict:
-    import json
-
     return {"seq": e.seq, "event": e.event, "data": json.loads(e.data or "{}"),
             "time": dt(e.created_at)}
 
