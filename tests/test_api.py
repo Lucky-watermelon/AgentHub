@@ -3,10 +3,7 @@ from __future__ import annotations
 
 import json
 
-import pytest
-from fastapi.testclient import TestClient
 
-from agenthub.main import app
 from agenthub.seed import SAMPLE_DAG
 
 PAYLOAD = {
@@ -24,12 +21,6 @@ RISKY = {
                 "total_assets": 120000000, "total_liability": 108000000},
     "judicial": {"msg_no": "JD-T2", "cases": 3, "executed": 2, "dishonest": 1},
 }
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
 
 
 def test_health(client):

@@ -22,6 +22,11 @@ bench_results/
 # ===== 本地配置 =====
 .env
 
+# ===== 测试与覆盖率产物 =====
+.coverage
+htmlcov/
+coverage.xml
+
 # ===== Python =====
 __pycache__/
 *.py[cod]

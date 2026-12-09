@@ -18,6 +18,7 @@ import uuid as _uuid
 from datetime import datetime
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import evidence as evidence_mod
@@ -678,7 +679,21 @@ def create_run(db: Session, agent: Agent, payload: dict, customer_no: str,
               idempotency_key=key,
               input_json=json.dumps(payload, ensure_ascii=False))
     db.add(run)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 并发下同一幂等键已被其他请求插入：回滚并复用已存在的运行
+        db.rollback()
+        if key:
+            existing = (db.query(Run)
+                          .filter(Run.idempotency_key == key,
+                                  Run.status.in_(("CREATED", "RUNNING", "WAITING_APPROVAL", "COMPLETED")))
+                          .order_by(Run.created_at.desc()).first())
+            if existing:
+                emit(db, existing.id, "run.idempotent_hit", {"idempotency_key": key})
+                setattr(existing, "_idempotent_hit", True)
+                return existing
+        raise
 
     if async_mode:
         from .executor import submit_run

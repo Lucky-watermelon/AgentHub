@@ -20,10 +20,12 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 def _migration_modules():
     from . import (m0001_baseline, m0002_run_resume, m0003_tool_http,
-                   m0004_skill_content, m0005_demo_dag)
+                   m0004_skill_content, m0005_demo_dag, m0006_idempotency_unique,
+                   m0007_key_role)
 
     return [m0001_baseline, m0002_run_resume, m0003_tool_http,
-            m0004_skill_content, m0005_demo_dag]
+            m0004_skill_content, m0005_demo_dag, m0006_idempotency_unique,
+            m0007_key_role]
 
 
 MIGRATIONS = _migration_modules()

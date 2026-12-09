@@ -1,10 +1,7 @@
 """DAG 依赖门禁、知识库工具与 skill 节点的集成测试。"""
 from __future__ import annotations
 
-import pytest
-from fastapi.testclient import TestClient
 
-from agenthub.main import app
 
 PAYLOAD = {
     "credit": {"msg_no": "CR-G1", "total_limit": 8000000, "used_limit": 6200000,
@@ -15,10 +12,6 @@ PAYLOAD = {
 }
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
 
 
 def _tool(client, name: str) -> dict:

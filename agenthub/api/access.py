@@ -8,7 +8,12 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from ..states import KeyRole
+
+from fastapi import Security
+
 from .. import __version__, builtin_tools
+from ..auth import require_admin
 from ..config import settings
 from ..db import get_db
 from ..errors import NotFound
@@ -48,12 +53,14 @@ def list_keys(db: Session = Depends(get_db)):
 
 
 @router.post("/keys", status_code=201)
-def create_key(body: KeyCreate, db: Session = Depends(get_db)):
+def create_key(body: KeyCreate, db: Session = Depends(get_db),
+               _admin: AppKey | None = Security(require_admin)):
     plain = _new_plain(body.type)
     expires = (datetime.now() + timedelta(days=body.days)).strftime("%Y-%m-%d")
+    role = body.role if body.role in (KeyRole.ADMIN, KeyRole.CALL) else KeyRole.CALL
     key = AppKey(id=uid("ak"), app=body.app, type=body.type,
                  prefix=plain[:14] + "…", digest=_digest(plain),
-                 status="启用", expires_at=expires)
+                 status="启用", expires_at=expires, role=role)
     db.add(key)
     db.commit()
     data = key_out(key)
@@ -62,18 +69,22 @@ def create_key(body: KeyCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/keys/{key_id}")
-def update_key(key_id: str, payload: dict, db: Session = Depends(get_db)):
+def update_key(key_id: str, payload: dict, db: Session = Depends(get_db),
+               _admin: AppKey | None = Security(require_admin)):
     key = db.get(AppKey, key_id)
     if not key:
         raise NotFound("凭证不存在")
     if "status" in payload:
         key.status = payload["status"]
+    if payload.get("role") in (KeyRole.ADMIN, KeyRole.CALL):
+        key.role = payload["role"]
     db.commit()
     return key_out(key)
 
 
 @router.post("/keys/{key_id}/rotate")
-def rotate_key(key_id: str, payload: dict | None = None, db: Session = Depends(get_db)):
+def rotate_key(key_id: str, payload: dict | None = None, db: Session = Depends(get_db),
+               _admin: AppKey | None = Security(require_admin)):
     """轮换凭证：同一行换新摘要，旧明文立即失效，配额与统计保持不变。"""
     key = db.get(AppKey, key_id)
     if not key:
@@ -92,7 +103,8 @@ def rotate_key(key_id: str, payload: dict | None = None, db: Session = Depends(g
 
 
 @router.post("/keys/{key_id}/revoke")
-def revoke_key(key_id: str, db: Session = Depends(get_db)):
+def revoke_key(key_id: str, db: Session = Depends(get_db),
+               _admin: AppKey | None = Security(require_admin)):
     key = db.get(AppKey, key_id)
     if not key:
         raise NotFound("凭证不存在")

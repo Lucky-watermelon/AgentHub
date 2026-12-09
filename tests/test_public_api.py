@@ -21,10 +21,6 @@ PAYLOAD = {
 AUTH = {"Authorization": f"Bearer {DEMO_KEY}"}
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
 
 
 def test_callable_agents(client):
@@ -109,7 +105,10 @@ def test_auth_required(client):
     original = settings.auth_required
     settings.auth_required = True
     try:
-        denied = client.post("/api/v1/invoke/ag_001", json={"payload": PAYLOAD})
+        # 共享 client 默认携带凭证；传空 Authorization 覆盖默认头，验证无凭证被拒。
+        # 不新建 TestClient（其退出会触发 lifespan shutdown，关闭全局执行器）。
+        denied = client.post("/api/v1/invoke/ag_001", json={"payload": PAYLOAD},
+                             headers={"Authorization": ""})
         assert denied.status_code == 401
         assert denied.json()["code"] == "AH-AUTH-401"
 

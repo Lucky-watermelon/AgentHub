@@ -3,13 +3,10 @@ from __future__ import annotations
 
 import json
 
-import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
 from agenthub.auth import DEMO_KEY
 from agenthub.db import SessionLocal, engine
-from agenthub.main import app
 from agenthub.migrations import applied_versions
 from agenthub.models import ToolCall
 
@@ -20,10 +17,6 @@ RISKY = {"credit": {"total_limit": 5000000, "used_limit": 4800000, "overdue_30d"
          "judicial": {"cases": 3, "executed": 2, "dishonest": 1}}
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
 
 
 def test_migrations_applied():

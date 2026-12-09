@@ -1,20 +1,11 @@
 """非智能体模块的改造回归：工具运行、知识库编辑、模型检查、监控统计与凭证生命周期。"""
 from __future__ import annotations
 
-import pytest
-from fastapi.testclient import TestClient
 
 from agenthub.auth import DEMO_KEY
-from agenthub.main import app
 
 AUTH = {"Authorization": f"Bearer {DEMO_KEY}"}
 PAYLOAD = {"credit": {"msg_no": "CR-M1", "total_limit": 1000000, "used_limit": 100000}}
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
 
 
 # ---------------- 工具 ----------------

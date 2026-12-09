@@ -6,16 +6,17 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Security
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import runner as runner_mod
+from ..auth import require_admin
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..errors import NotFound
-from ..models import Agent, Checkpoint, Run, RunEvent, ToolCall
+from ..models import Agent, AppKey, Checkpoint, Run, RunEvent, ToolCall
 from ..runner import uid
 from ..schemas import ApproveRequest, RunCreate, checkpoint_out, run_out
 
@@ -126,7 +127,8 @@ def list_checkpoints(run_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/runs/{run_id}/approve")
-def approve_run(run_id: str, body: ApproveRequest, db: Session = Depends(get_db)):
+def approve_run(run_id: str, body: ApproveRequest, db: Session = Depends(get_db),
+                _admin: AppKey | None = Security(require_admin)):
     _get_run(db, run_id)
     run = runner_mod.approve(db, run_id, body.decision, body.comment)
     return run_out(run)

@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text,
+                        text)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -107,6 +108,12 @@ class ToolCall(Base):
 
 class Run(Base):
     __tablename__ = "runs"
+    # 幂等键并发兜底：部分唯一索引，仅对非空键生效（与迁移 m0006 一致）
+    __table_args__ = (
+        Index("uq_runs_idempotency_key", "idempotency_key", unique=True,
+              sqlite_where=text("idempotency_key <> ''"),
+              postgresql_where=text("idempotency_key <> ''")),
+    )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     agent_id: Mapped[str] = mapped_column(String(40), index=True)
@@ -218,6 +225,8 @@ class AppKey(Base):
     prefix: Mapped[str] = mapped_column(String(40), default="")
     digest: Mapped[str] = mapped_column(String(80), default="")
     status: Mapped[str] = mapped_column(String(20), default="启用")
+    # admin 可调用管理面接口（凭证/配额/智能体/技能/工具等写操作）；call 仅对外调用
+    role: Mapped[str] = mapped_column(String(20), default="call")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     expires_at: Mapped[str] = mapped_column(String(30), default="")
 

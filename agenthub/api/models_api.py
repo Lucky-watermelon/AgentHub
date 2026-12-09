@@ -4,14 +4,15 @@ from __future__ import annotations
 import time
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Security
 from sqlalchemy.orm import Session
 
 from .. import llm
+from ..auth import require_admin
 from ..config import settings
 from ..db import get_db
 from ..errors import ApiError, NotFound
-from ..models import Alias, Provider, now
+from ..models import Alias, AppKey, Provider, now
 from ..runner import uid
 from ..schemas import (
     AliasCreate,
@@ -65,7 +66,8 @@ def list_providers(db: Session = Depends(get_db)):
 
 
 @router.post("/providers", status_code=201)
-def create_provider(body: ProviderCreate, db: Session = Depends(get_db)):
+def create_provider(body: ProviderCreate, db: Session = Depends(get_db),
+                    _admin: AppKey | None = Security(require_admin)):
     if db.query(Provider).filter(Provider.name == body.name).first():
         raise ApiError(f"Provider 已存在：{body.name}", code="AH-MODEL-409", status_code=409)
     if body.base_url and not body.base_url.lower().startswith(("http://", "https://")):
@@ -78,7 +80,8 @@ def create_provider(body: ProviderCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/providers/{provider_id}")
-def update_provider(provider_id: str, payload: dict, db: Session = Depends(get_db)):
+def update_provider(provider_id: str, payload: dict, db: Session = Depends(get_db),
+                    _admin: AppKey | None = Security(require_admin)):
     provider = db.get(Provider, provider_id)
     if not provider:
         raise NotFound("Provider 不存在")
@@ -102,7 +105,8 @@ def update_provider(provider_id: str, payload: dict, db: Session = Depends(get_d
 
 
 @router.delete("/providers/{provider_id}")
-def delete_provider(provider_id: str, db: Session = Depends(get_db)):
+def delete_provider(provider_id: str, db: Session = Depends(get_db),
+                    _admin: AppKey | None = Security(require_admin)):
     provider = db.get(Provider, provider_id)
     if not provider:
         raise NotFound("Provider 不存在")
@@ -116,7 +120,8 @@ def delete_provider(provider_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/providers/{provider_id}/check")
-def check_provider(provider_id: str, db: Session = Depends(get_db)):
+def check_provider(provider_id: str, db: Session = Depends(get_db),
+                   _admin: AppKey | None = Security(require_admin)):
     provider = db.get(Provider, provider_id)
     if not provider:
         raise NotFound("Provider 不存在")
@@ -141,7 +146,8 @@ def list_aliases(db: Session = Depends(get_db)):
 
 
 @router.post("/aliases", status_code=201)
-def create_alias(body: AliasCreate, db: Session = Depends(get_db)):
+def create_alias(body: AliasCreate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     if db.query(Alias).filter(Alias.alias == body.alias).first():
         raise ApiError(f"别名已存在：{body.alias}", code="AH-MODEL-409", status_code=409)
     if not db.query(Provider).filter(Provider.name == body.provider_name).first():
@@ -155,7 +161,8 @@ def create_alias(body: AliasCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/aliases/{alias_name}")
-def update_alias(alias_name: str, body: AliasUpdate, db: Session = Depends(get_db)):
+def update_alias(alias_name: str, body: AliasUpdate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     """调整别名指向（切换模型只改这里，不动 DAG 与技能配置）。"""
     alias = db.query(Alias).filter(Alias.alias == alias_name).first()
     if not alias:
@@ -176,7 +183,8 @@ def update_alias(alias_name: str, body: AliasUpdate, db: Session = Depends(get_d
 
 
 @router.delete("/aliases/{alias_name}")
-def delete_alias(alias_name: str, db: Session = Depends(get_db)):
+def delete_alias(alias_name: str, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     alias = db.query(Alias).filter(Alias.alias == alias_name).first()
     if not alias:
         raise NotFound("别名不存在")
@@ -198,7 +206,8 @@ def delete_alias(alias_name: str, db: Session = Depends(get_db)):
 
 
 @router.post("/aliases/{alias_name}/default")
-def set_default_alias(alias_name: str, db: Session = Depends(get_db)):
+def set_default_alias(alias_name: str, db: Session = Depends(get_db),
+                      _admin: AppKey | None = Security(require_admin)):
     alias = db.query(Alias).filter(Alias.alias == alias_name).first()
     if not alias:
         raise NotFound("别名不存在")
@@ -220,7 +229,8 @@ def get_routing(db: Session = Depends(get_db)):
 
 
 @router.put("/routing")
-def update_routing(body: RoutingUpdate, db: Session = Depends(get_db)):
+def update_routing(body: RoutingUpdate, db: Session = Depends(get_db),
+                   _admin: AppKey | None = Security(require_admin)):
     chain: list[str] = []
     for name in body.chain:
         if name and name not in chain:

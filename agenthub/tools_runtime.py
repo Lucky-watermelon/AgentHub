@@ -13,7 +13,7 @@ import json
 from typing import Any
 
 import httpx
-from jinja2 import Template
+from jinja2.sandbox import SandboxedEnvironment
 from sqlalchemy.orm import Session
 
 from . import builtin_tools
@@ -21,6 +21,10 @@ from .errors import ApiError, ToolFailed, ToolTimeout
 from .models import Tool
 
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+
+# Jinja2 工具用沙箱环境渲染，阻止模板经 __globals__ 等属性链触达解释器（SSTI）。
+# 模板文本来自工具配置，按可信来源处理，因此关闭 autoescape。
+_JINJA_ENV = SandboxedEnvironment(autoescape=False)
 _TYPE_CHECKS = {
     "string": lambda v: isinstance(v, str),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
@@ -89,6 +93,12 @@ def _http(tool: Tool, params: dict) -> Any:
     if not endpoint.lower().startswith(("http://", "https://")):
         raise ApiError(f"endpoint 必须为 http(s) 地址：{endpoint}", code="AH-TOOL-422",
                        status_code=422)
+    try:
+        from .netguard import check_endpoint
+
+        endpoint = check_endpoint(endpoint)
+    except Exception as exc:  # SsrfBlocked 等
+        raise ApiError(str(exc), code="AH-TOOL-403", status_code=403) from exc
     method = (tool.method or "POST").upper()
     if method not in _METHODS:
         raise ApiError(f"不支持的 HTTP 方法：{method}", code="AH-TOOL-422", status_code=422)
@@ -125,9 +135,9 @@ def _jinja(tool: Tool, params: dict, ctx: dict) -> Any:
         raise ApiError(f"Jinja2 工具未配置模板：{tool.name}", code="AH-TOOL-422",
                        status_code=422)
     try:
-        rendered = Template(template).render(params=params, ctx=ctx, **params)
+        rendered = _JINJA_ENV.from_string(template).render(params=params, ctx=ctx, **params)
     except Exception as exc:
-        raise ToolFailed(f"模板渲染失败：{exc}", status_code=500) from exc
+        raise ToolFailed(f"模板渲染失败：{type(exc).__name__}：{exc}", status_code=500) from exc
     return {"rendered": rendered[:4000]}
 
 

@@ -3,6 +3,8 @@
 **边界说明**：这是演示 / 内部可信代码级别的隔离，不是安全边界。
 - 独立子进程（``-s -B``）、临时工作目录、清理环境变量
 - AST 白名单：只允许安全标准库；禁止文件、系统、网络、进程与动态执行
+- 静态检查禁止一切下划线开头的名字（含 PREAMBLE 注入的 ``_json`` / ``_ctx`` 等），
+  防止脚本借注入的全局对象触达 ``sys`` / ``os`` 等模块（曾可经 ``_sys.modules`` 逃逸）
 - 超时强杀；输出截断；POSIX 下额外限制地址空间与 CPU 时间
 - Windows 没有可移植的地址空间限制，只做进程 + 超时 + 输出控制
 因此不要用它执行不可信第三方代码；生产环境应换容器 / gVisor / Firecracker。
@@ -73,7 +75,11 @@ def check_code(code: str) -> list[str]:
         elif isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             errors.append(f"禁止访问私有属性：{node.attr}")
         elif isinstance(node, ast.Name):
-            if node.id in FORBIDDEN_NAMES or node.id.startswith("__"):
+            # 禁止一切下划线开头的名字：包括 PREAMBLE 注入的 _json / _sys / _ctx，
+            # 防止脚本借注入的全局对象触达 sys.modules 进而拿到 os 等模块。
+            if node.id.startswith("_"):
+                errors.append(f"禁止使用以下划线开头的名字：{node.id}")
+            elif node.id in FORBIDDEN_NAMES:
                 errors.append(f"禁止使用：{node.id}")
     return list(dict.fromkeys(errors))
 

@@ -204,6 +204,7 @@ class KeyCreate(BaseModel):
     app: str
     type: str = "AppKey"
     days: int = 365
+    role: str = "call"  # call / admin
 
 
 class QuotaUpdate(BaseModel):
@@ -324,5 +325,5 @@ def key_out(k: AppKey) -> dict:
         except ValueError:
             expired = False
     return {"id": k.id, "app": k.app, "type": k.type, "prefix": k.prefix,
-            "status": k.status, "created": dt(k.created_at), "expires": k.expires_at,
-            "expired": expired}
+            "status": k.status, "role": k.role, "created": dt(k.created_at),
+            "expires": k.expires_at, "expired": expired}

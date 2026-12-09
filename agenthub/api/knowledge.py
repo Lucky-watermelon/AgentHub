@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Security
 from sqlalchemy.orm import Session
 
+from ..auth import require_admin
 from ..db import get_db
 from ..errors import ApiError, NotFound
 from ..kb import index_document, retrieve
-from ..models import KbChunk, KbDoc, now
+from ..models import AppKey, KbChunk, KbDoc, now
 from ..runner import uid
 from ..schemas import KbDocCreate, KbDocUpdate, RetrieveRequest, kb_chunk_out, kb_doc_out
 
@@ -44,7 +45,8 @@ def get_document(doc_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/kb/documents", status_code=201)
-def create_document(body: KbDocCreate, db: Session = Depends(get_db)):
+def create_document(body: KbDocCreate, db: Session = Depends(get_db),
+                    _admin: AppKey | None = Security(require_admin)):
     if not (body.content or "").strip():
         raise ApiError("文档正文不能为空", code="AH-KB-422", status_code=422)
     doc = KbDoc(id=uid("doc"), name=body.name, kind=body.kind, note=body.note,
@@ -56,7 +58,8 @@ def create_document(body: KbDocCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/kb/documents/{doc_id}")
-def update_document(doc_id: str, body: KbDocUpdate, db: Session = Depends(get_db)):
+def update_document(doc_id: str, body: KbDocUpdate, db: Session = Depends(get_db),
+                    _admin: AppKey | None = Security(require_admin)):
     doc = _get_doc(db, doc_id)
     content_changed = body.content is not None and body.content != doc.content
     if body.name is not None:
@@ -84,7 +87,8 @@ def list_chunks(doc_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/kb/documents/{doc_id}/reindex")
-def reindex_document(doc_id: str, db: Session = Depends(get_db)):
+def reindex_document(doc_id: str, db: Session = Depends(get_db),
+                     _admin: AppKey | None = Security(require_admin)):
     doc = _get_doc(db, doc_id)
     count = index_document(db, doc)
     doc.updated_at = now()
@@ -93,7 +97,8 @@ def reindex_document(doc_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/kb/documents/{doc_id}")
-def delete_document(doc_id: str, db: Session = Depends(get_db)):
+def delete_document(doc_id: str, db: Session = Depends(get_db),
+                    _admin: AppKey | None = Security(require_admin)):
     doc = _get_doc(db, doc_id)
     db.query(KbChunk).filter(KbChunk.doc_id == doc_id).delete()
     db.delete(doc)

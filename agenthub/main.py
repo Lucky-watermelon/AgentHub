@@ -62,9 +62,14 @@ def _configure_logging() -> None:
     handler = RotatingFileHandler(settings.data_path / "agenthub.log", maxBytes=10 * 1024 * 1024,
                                   backupCount=5, encoding="utf-8")
     handler.setFormatter(JsonFormatter())
+    handlers = [handler]
+    if settings.log_console:
+        stream = logging.StreamHandler()
+        stream.setFormatter(JsonFormatter())
+        handlers.append(stream)
     for name in ("agenthub", "agenthub.access"):
         target = logging.getLogger(name)
-        target.handlers = [handler]
+        target.handlers = handlers
         target.setLevel(logging.INFO)
         target.propagate = False
         target.disabled = False
@@ -131,11 +136,18 @@ async def custom_swagger_ui():
         "</head>", '<link rel="stylesheet" href="/assets/swagger-docs.css"></head>'
     ))
 
+def _cors_origins() -> list[str]:
+    """CORS 白名单：默认只允许本地控制台源，避免任意站点带凭证跨域调用。"""
+    if settings.cors_origins.strip() == "*":
+        return [f"http://127.0.0.1:{settings.port}", f"http://localhost:{settings.port}"]
+    return [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in settings.cors_origins.split(",")] or ["*"],
+    allow_origins=_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -158,6 +170,7 @@ async def request_context(request: Request, call_next):
         response.headers["X-Request-ID"] = rid
         return response
     finally:
+        # 访问日志只记录 path，query 中的 access_token 等敏感参数不落日志
         logging.getLogger("agenthub.access").info("request", extra={"extra_fields": {
             "method": request.method,
             "path": request.url.path,

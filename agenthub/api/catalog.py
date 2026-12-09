@@ -5,10 +5,11 @@ import json
 import time
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Security
 from sqlalchemy.orm import Session
 
 from .. import builtin_tools, sandbox, tools_runtime
+from ..auth import require_admin
 from ..dag import structure, validate
 from ..db import get_db
 from ..gate import validate_dependencies
@@ -17,6 +18,7 @@ from ..models import (
     Agent,
     AgentVersion,
     Alias,
+    AppKey,
     Run,
     Skill,
     SkillVersion,
@@ -171,7 +173,8 @@ def list_agents(db: Session = Depends(get_db)):
 
 
 @router.post("/agents", status_code=201)
-def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
+def create_agent(body: AgentCreate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     dag, errors, warnings, dep_errors, dep_warnings = _dag_gate(db, body.dag or SAMPLE_DAG)
     if errors or dep_errors:
         raise DagInvalid(errors + dep_errors)
@@ -194,7 +197,8 @@ def get_agent(agent_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/agents/{agent_id}")
-def update_agent(agent_id: str, body: AgentUpdate, db: Session = Depends(get_db)):
+def update_agent(agent_id: str, body: AgentUpdate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     agent = _get_agent(db, agent_id)
     for field in ("name", "description", "status"):
         value = getattr(body, field)
@@ -206,7 +210,8 @@ def update_agent(agent_id: str, body: AgentUpdate, db: Session = Depends(get_db)
 
 
 @router.post("/agents/{agent_id}/dag")
-def import_dag(agent_id: str, body: DagImport, db: Session = Depends(get_db)):
+def import_dag(agent_id: str, body: DagImport, db: Session = Depends(get_db),
+               _admin: AppKey | None = Security(require_admin)):
     agent = _get_agent(db, agent_id)
     dag, errors, warnings, dep_errors, dep_warnings = _dag_gate(db, body.dag)
     if errors or dep_errors:
@@ -245,7 +250,8 @@ def get_dag(agent_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/agents/{agent_id}/publish")
-def publish_agent(agent_id: str, db: Session = Depends(get_db)):
+def publish_agent(agent_id: str, db: Session = Depends(get_db),
+                  _admin: AppKey | None = Security(require_admin)):
     agent = _get_agent(db, agent_id)
     dag, errors, warnings, dep_errors, dep_warnings = _dag_gate(
         db, json.loads(agent.dag_json or "{}"))
@@ -263,7 +269,8 @@ def publish_agent(agent_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/agents/{agent_id}")
-def delete_agent(agent_id: str, db: Session = Depends(get_db)):
+def delete_agent(agent_id: str, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     """删除智能体与版本配置；历史运行记录保留，在途 / 待审批运行会拒绝删除。"""
     agent = _get_agent(db, agent_id)
     active = (db.query(Run)
@@ -312,7 +319,8 @@ def list_skills(db: Session = Depends(get_db)):
 
 
 @router.post("/skills", status_code=201)
-def create_skill(body: SkillCreate, db: Session = Depends(get_db)):
+def create_skill(body: SkillCreate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     scripts = sandbox.normalize_scripts(body.scripts)
     skill = Skill(id=uid("sk"), name=body.name, category=body.category, version=1, status="draft",
                   prompt=body.prompt or "custom@v1", model=body.model,
@@ -334,7 +342,8 @@ def get_skill(skill_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/skills/{skill_id}")
-def update_skill(skill_id: str, body: SkillUpdate, db: Session = Depends(get_db)):
+def update_skill(skill_id: str, body: SkillUpdate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     skill = _get_skill(db, skill_id)
     if body.name is not None:
         skill.name = body.name
@@ -369,7 +378,8 @@ def update_skill(skill_id: str, body: SkillUpdate, db: Session = Depends(get_db)
 
 
 @router.delete("/skills/{skill_id}")
-def delete_skill(skill_id: str, db: Session = Depends(get_db)):
+def delete_skill(skill_id: str, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     skill = _get_skill(db, skill_id)
     if skill.status == "published":
         raise ApiError("已发布技能不可删除，请先下线为草稿", code="AH-SKILL-409", status_code=409)
@@ -380,7 +390,8 @@ def delete_skill(skill_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/skills/{skill_id}/publish")
-def publish_skill(skill_id: str, db: Session = Depends(get_db)):
+def publish_skill(skill_id: str, db: Session = Depends(get_db),
+                  _admin: AppKey | None = Security(require_admin)):
     skill = _get_skill(db, skill_id)
     tools = json.loads(skill.tools_json or "[]")
     missing = [t for t in tools if not db.query(Tool).filter(Tool.name == t).first()]
@@ -414,7 +425,8 @@ def publish_skill(skill_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/skills/{skill_id}/test")
-def test_skill_script(skill_id: str, body: SandboxRun, db: Session = Depends(get_db)):
+def test_skill_script(skill_id: str, body: SandboxRun, db: Session = Depends(get_db),
+                      _admin: AppKey | None = Security(require_admin)):
     """在当前技能包中运行一个脚本，用于调试 SKILL.md 里的代码。"""
     skill = _get_skill(db, skill_id)
     try:
@@ -469,7 +481,8 @@ def list_tools(source: str | None = None, status: str | None = None, q: str | No
 
 
 @router.post("/tools", status_code=201)
-def create_tool(body: ToolCreate, db: Session = Depends(get_db)):
+def create_tool(body: ToolCreate, db: Session = Depends(get_db),
+                _admin: AppKey | None = Security(require_admin)):
     if db.query(Tool).filter(Tool.name == body.name).first():
         raise ApiError(f"工具已存在：{body.name}", code="AH-TOOL-409", status_code=409)
     _check_tool_config(body.impl, body.endpoint, body.method, body.headers, body.params_schema)
@@ -484,7 +497,8 @@ def create_tool(body: ToolCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/tools/{tool_id}")
-def update_tool(tool_id: str, body: ToolUpdate, db: Session = Depends(get_db)):
+def update_tool(tool_id: str, body: ToolUpdate, db: Session = Depends(get_db),
+                _admin: AppKey | None = Security(require_admin)):
     tool = db.get(Tool, tool_id)
     if not tool:
         raise NotFound("工具不存在")
@@ -520,7 +534,8 @@ def update_tool(tool_id: str, body: ToolUpdate, db: Session = Depends(get_db)):
 
 
 @router.delete("/tools/{tool_id}")
-def delete_tool(tool_id: str, db: Session = Depends(get_db)):
+def delete_tool(tool_id: str, db: Session = Depends(get_db),
+                _admin: AppKey | None = Security(require_admin)):
     tool = db.get(Tool, tool_id)
     if not tool:
         raise NotFound("工具不存在")

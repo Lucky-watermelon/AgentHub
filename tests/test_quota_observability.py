@@ -13,12 +13,6 @@ AUTH = {"Authorization": f"Bearer {DEMO_KEY}"}
 PAYLOAD = {"credit": {"msg_no": "CR-Q1", "total_limit": 1000000, "used_limit": 100000}}
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
-
-
 def _key_id(client) -> str:
     """配额用例统一作用于本地演示凭证对应的 key。
 
@@ -33,6 +27,16 @@ def _set_quota(client, key_id: str, **kw) -> dict:
     resp = client.put(f"/api/v1/quota/{key_id}", headers=AUTH, json=kw)
     assert resp.status_code == 200
     return resp.json()
+
+
+@pytest.fixture(autouse=True)
+def _reset_demo_quota(client):
+    """每个配额用例前重置演示凭证的用量与默认策略，避免跨文件调用累计串扰。"""
+    key_id = _key_id(client)
+    _set_quota(client, key_id, rps=10, concurrency=4, daily_calls=1000, enabled=True)
+    client.post(f"/api/v1/quota/{key_id}/reset", headers=AUTH)
+    time.sleep(1.1)  # 清空滑动窗口
+    yield
 
 
 def test_quota_defaults(client):

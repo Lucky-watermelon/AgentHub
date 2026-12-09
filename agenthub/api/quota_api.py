@@ -1,9 +1,10 @@
 """配额管理接口。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Security
 from sqlalchemy.orm import Session
 
+from ..auth import require_admin
 from ..db import get_db
 from ..errors import NotFound
 from ..models import AppKey, QuotaPolicy, now
@@ -33,7 +34,8 @@ def quota_usage(day: str | None = None, db: Session = Depends(get_db)):
 
 
 @router.put("/quota/{key_id}")
-def update_quota(key_id: str, body: QuotaUpdate, db: Session = Depends(get_db)):
+def update_quota(key_id: str, body: QuotaUpdate, db: Session = Depends(get_db),
+                 _admin: AppKey | None = Security(require_admin)):
     key = db.get(AppKey, key_id)
     if not key:
         raise NotFound("凭证不存在")
@@ -52,7 +54,8 @@ def update_quota(key_id: str, body: QuotaUpdate, db: Session = Depends(get_db)):
 
 
 @router.post("/quota/{key_id}/reset")
-def reset_usage(key_id: str, db: Session = Depends(get_db)):
+def reset_usage(key_id: str, db: Session = Depends(get_db),
+                _admin: AppKey | None = Security(require_admin)):
     key = db.get(AppKey, key_id)
     if not key:
         raise NotFound("凭证不存在")

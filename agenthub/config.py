@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     reports_dir: str = "reports"
     web_dir: str = "web"
     database_url: str = ""
+    # 日志同时输出到控制台（容器化部署时便于采集 stdout）
+    log_console: bool = False
     db_pool_size: int = 20         # 连接池基础大小（压测发现默认 5 在并发 20 时耗尽）
     db_max_overflow: int = 40
     db_pool_timeout: int = 10      # 取连接超时（秒），快速失败优于长时间挂起
@@ -27,10 +29,13 @@ class Settings(BaseSettings):
     # HTTP
     host: str = "127.0.0.1"
     port: int = 8000
+    # CORS 白名单（逗号分隔）；默认 "*" 表示仅允许本地控制台源
     cors_origins: str = "*"
 
-    # 鉴权：本地开发默认关闭，接入业务系统时置为 true
-    auth_required: bool = False
+    # 鉴权：默认强制校验 /api/v1 与 /v1 的凭证；仅本地演示可显式置 false
+    auth_required: bool = True
+    # HTTP 工具是否允许指向私网 / 保留地址（SSRF 防护开关，默认拦截）
+    http_tool_allow_private: bool = False
 
     # 模型调用
     default_model: str = "default-chat"

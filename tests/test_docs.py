@@ -1,16 +1,9 @@
 """OpenAPI 文档增强与控制台契约数据测试。"""
 from __future__ import annotations
 
-import pytest
-from fastapi.testclient import TestClient
-
-from agenthub.main import app
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
+
 
 
 def test_openapi_has_chinese_summaries_and_auth(client):
